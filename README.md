@@ -22,11 +22,15 @@ in the phone app – the camera appears in every app.
 - `installer/` – Inno Setup script; `tools/ReleaseSign` – release signing (maintainer only).
 
 ## Build (Windows)
-Requirements: Visual Studio 2022, CMake 3.24+, .NET 8 SDK, Inno Setup 6.
-The native part uses the OBS dependency package (FFmpeg, jansson, qrcodegen) and Mbed TLS 3.6.8 downloaded by the
-[HortonCam-OBS](https://github.com/horton100-project/HortonCam-OBS) build: clone both side by side
-(`git clone --recursive`), run `build.bat` in HortonCam-OBS once, then `telepito.bat` here
-(result: `..\release\HortonCam-Desktop-<version>-setup.exe`).
+Requirements: Visual Studio 2022, CMake 3.24+, .NET 8 SDK, Inno Setup 6 (for the installer).
+```
+git clone --recursive https://github.com/horton100-project/HortonCam-Desktop.git
+cd HortonCam-Desktop
+telepito.bat
+```
+The first build downloads the official OBS dependency package (FFmpeg, jansson, qrcodegen; checked with SHA-256)
+into `.deps` and Mbed TLS 3.6.8 (also hash-checked). Result: `..\release\HortonCam-Desktop-<version>-setup.exe`.
+For development, `app_inditas.bat` builds and starts the app (the camera component must be installed once with the setup).
 
 ## Updates and signatures
 The app checks GitHub for a new release at most once a day, and only after you allowed it on the first start

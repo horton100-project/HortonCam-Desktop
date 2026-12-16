@@ -6,10 +6,10 @@
 ; csak a Program Files-ból és a HKLM-ben regisztrált DLL-t tölti be. Maga az app sima felhasználóként fut.
 
 #ifndef AppVersion
-  #define AppVersion "0.1.2-beta"
+  #define AppVersion "0.1.3-beta"
 #endif
 #ifndef FileVersion
-  #define FileVersion "0.1.2.0"
+  #define FileVersion "0.1.3.0"
 #endif
 
 [Setup]

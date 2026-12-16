@@ -41,6 +41,8 @@ public static class T
     public static string PairHelp => S(
         "1. Nyisd meg a telefonon a Horton Cam appot (ugyanazon a Wi-Fi-n).\n2. Párosítás → olvasd be ezt a QR-kódot.\n3. Hagyd jóvá a telefonon.",
         "1. Open the Horton Cam app on the phone (same Wi-Fi).\n2. Pairing → scan this QR code.\n3. Confirm on the phone.");
+    public static string PairMachineId(string id) => S($"A gép azonosítója: {id} (a telefon is ezt mutatja jóváhagyáskor)",
+        $"This PC's ID: {id} (the phone shows the same when you confirm)");
     public static string PairWaiting => S("Várakozás a telefonra…", "Waiting for the phone…");
     public static string PairExpired => S("A QR-kód lejárt. Új kódhoz kattints az „Új kód” gombra.",
         "The QR code expired. Click “New code”.");

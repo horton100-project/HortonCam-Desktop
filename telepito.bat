@@ -5,8 +5,8 @@ rem Horton Cam Desktop - telepito keszitese: nativ reteg + kamera-DLL (CMake), a
 rem C++ futtatokonyvtar az app mellé, majd Inno Setup. Eredmeny: ..\release\HortonCam-Desktop-VERZIO-setup.exe
 rem Sima felhasznalokent futtathato (a telepites maga kér rendszergazdai jogot).
 set "HERE=%~dp0"
-if not defined HCD_VER set "HCD_VER=0.1.1-beta"
-if not defined HCD_FILEVER set "HCD_FILEVER=0.1.1.0"
+if not defined HCD_VER set "HCD_VER=0.1.3-beta"
+if not defined HCD_FILEVER set "HCD_FILEVER=0.1.3.0"
 title Horton Cam Desktop - telepito %HCD_VER%
 set "LOG=%HERE%telepito_log.txt"
 echo === %date% %time% %HCD_VER% === > "%LOG%"

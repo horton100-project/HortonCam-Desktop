@@ -43,6 +43,8 @@ public sealed class PairWindow : Window
             Children =
             {
                 new TextBlock { Text = T.PairHelp, TextWrapping = TextWrapping.Wrap },
+                // A telefon a párosítás előtt megmutatja a gép azonosítóját: ezzel kell egyeznie.
+                new TextBlock { Text = T.PairMachineId(ShortId()), FontWeight = FontWeight.SemiBold },
                 // fehér alap: sötét témában is beolvasható legyen
                 new Border { Background = Brushes.White, Padding = new Thickness(12), HorizontalAlignment = HorizontalAlignment.Center, Child = _qr },
                 _state,
@@ -62,6 +64,12 @@ public sealed class PairWindow : Window
                 _ctl.CancelPairing();
             _qr.Source = null; // a titkot tartalmazó kép ne maradjon meg
         };
+    }
+
+    private static string ShortId()
+    {
+        var fp = Native.MachineFingerprint();
+        return fp.Length >= 8 ? $"{fp[..4]} {fp[4..8]}" : "?";
     }
 
     private void OnQrShow(string url)

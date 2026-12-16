@@ -9,3 +9,4 @@
 .vs/
 # naplók
 *_log.txt
+/.deps/
