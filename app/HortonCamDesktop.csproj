@@ -11,7 +11,7 @@
     <AssemblyName>HortonCamDesktop</AssemblyName>
     <RootNamespace>HortonCam.Desktop</RootNamespace>
     <ApplicationIcon>Assets\horton-cam.ico</ApplicationIcon>
-    <Version>0.1.1-beta</Version>
+    <Version>0.1.2-beta</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>Horton Cam Desktop</Product>
     <Company>horton100-project</Company>

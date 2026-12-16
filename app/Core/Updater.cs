@@ -29,6 +29,12 @@ public static class Updater
     /// <summary>A kiadás nem telepíthető a programból (nincs vagy rossz az aláírása): a kiadás oldalát ajánljuk.</summary>
     public sealed class NotSignedException(string message) : Exception(message);
 
+    // FIGYELEM: a statikus mezők a leírás sorrendjében kapnak értéket – a Current-nek a Http ELŐTT kell állnia,
+    // mert a CreateClient használja (fordított sorrendben a 0.1.0/0.1.1-ben a frissítő el sem indult).
+    public static AppVersion Current { get; } = AppVersion.Parse(
+        typeof(Updater).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+        ?? "0.0.0") ?? new AppVersion(0, 0, 0, "");
+
     private static readonly HttpClient Http = CreateClient();
 
     private static HttpClient CreateClient()
@@ -37,10 +43,6 @@ public static class Updater
         h.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("HortonCamDesktop", Current.ToString()));
         return h;
     }
-
-    public static AppVersion Current { get; } = AppVersion.Parse(
-        typeof(Updater).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-        ?? "0.0.0") ?? new AppVersion(0, 0, 0, "");
 
     public static bool AutoCheckDue(Settings s) =>
         s.UpdateCheckAsked && s.UpdateCheck &&
