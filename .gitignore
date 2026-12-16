@@ -1,0 +1,11 @@
+# fordítás és csomagolás
+/build/
+/publish/
+/app/bin/
+/app/obj/
+/tools/ReleaseSign/bin/
+/tools/ReleaseSign/obj/
+*.user
+.vs/
+# naplók
+*_log.txt

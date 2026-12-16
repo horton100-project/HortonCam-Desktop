@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Karbantartói eszköz: a kiadás-aláíró kulcs létrehozása és a kiadási fájlok aláírása. Nem része a programnak. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\..\app\Core\ReleaseSignature.cs" Link="ReleaseSignature.cs" />
+  </ItemGroup>
+</Project>

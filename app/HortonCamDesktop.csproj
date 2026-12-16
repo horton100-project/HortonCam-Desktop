@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Horton Cam Desktop – tálcás alkalmazás (Avalonia). A natív réteg: ../native (hortoncam-desktop.dll) -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>HortonCamDesktop</AssemblyName>
+    <RootNamespace>HortonCam.Desktop</RootNamespace>
+    <ApplicationIcon>Assets\horton-cam.ico</ApplicationIcon>
+    <Version>0.1.0-beta</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>Horton Cam Desktop</Product>
+    <Company>horton100-project</Company>
+    <Copyright>GPL-2.0-or-later</Copyright>
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+    <!-- a kiadás-aláíró eszköz külön projekt -->
+    <Compile Remove="..\tools\**" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.3" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+  </ItemGroup>
+  <!-- A natív réteg és az FFmpeg-DLL-ek (a CMake-build kimenetéből) -->
+  <ItemGroup>
+    <None Include="..\build\bin\Release\hortoncam-desktop.dll;..\build\bin\Release\avcodec-*.dll;..\build\bin\Release\avutil-*.dll;..\build\bin\Release\swscale-*.dll;..\build\bin\Release\swresample-*.dll;..\build\bin\Release\libx264-*.dll;..\build\bin\Release\zlib.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
