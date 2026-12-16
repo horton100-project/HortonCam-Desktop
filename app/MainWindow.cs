@@ -378,6 +378,14 @@ public sealed class MainWindow : Window
         };
         view.Items.Add(check);
         view.Items.Add(auto);
+        view.Items.Add(new Separator());
+        var about = new MenuItem { Header = T.MenuAbout };
+        about.Click += (_, _) => Dispatcher.UIThread.Post(async () =>
+        {
+            if (await Dialogs.Confirm(this, T.About(Updater.Current.ToString()), T.OpenGitHub, T.Close))
+                Updater.OpenPage(Updater.ReleasesPage + "/");
+        });
+        view.Items.Add(about);
         return new Menu { Items = { view }, VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent };
     }
 

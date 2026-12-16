@@ -48,12 +48,12 @@ public static class Dialogs
             Message(null, text).Show();
     }
 
-    public static async Task<bool> Confirm(Window owner, string text)
+    public static async Task<bool> Confirm(Window owner, string text, string? yesText = null, string? noText = null)
     {
         var w = Make(text, out var buttons);
         bool result = false;
-        var yes = new Button { Content = T.Yes };
-        var no = new Button { Content = T.No, IsCancel = true, IsDefault = true };
+        var yes = new Button { Content = yesText ?? T.Yes };
+        var no = new Button { Content = noText ?? T.No, IsCancel = true, IsDefault = true };
         yes.Click += (_, _) => { result = true; w.Close(); };
         no.Click += (_, _) => w.Close();
         buttons.Children.Add(yes);

@@ -98,6 +98,14 @@ public static class T
     public static string ChipStarting => S("Indul", "Starting");
     public static string ChipBusy => S("Máshol használva", "In use elsewhere");
 
+    // ---- névjegy
+    public static string MenuAbout => S("Névjegy", "About");
+    public static string About(string v) => S(
+        $"Horton Cam Desktop {v}\n\nAndroid telefonok webkameraként Windows 11-en.\nIngyenes, nyílt forráskódú (GPL-2.0-or-later) – horton100-project.",
+        $"Horton Cam Desktop {v}\n\nAndroid phones as webcams on Windows 11.\nFree and open source (GPL-2.0-or-later) – horton100-project.");
+    public static string OpenGitHub => S("GitHub-oldal", "GitHub page");
+    public static string Close => S("Bezárás", "Close");
+
     // ---- frissítés
     public static string MenuCheckUpdate => S("Frissítés keresése most", "Check for updates now");
     public static string MenuAutoUpdate => S("Frissítés automatikus keresése", "Check for updates automatically");
