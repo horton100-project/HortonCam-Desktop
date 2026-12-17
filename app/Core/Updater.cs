@@ -21,7 +21,8 @@ public static class Updater
     public const string ReleasesPage = "https://github.com/" + Repo + "/releases";
     private const string ApiReleases = "https://api.github.com/repos/" + Repo + "/releases?per_page=20";
     private const string AssetPrefix = "HortonCam-Desktop-";
-    private const string AssetSuffix = "-setup.exe";
+    // Windows: Inno Setup telepítő; Linux: .deb csomag (pkexec + apt telepíti)
+    private static readonly string AssetSuffix = OperatingSystem.IsWindows() ? "-setup.exe" : "-amd64.deb";
 
     public sealed record Release(AppVersion Version, string Tag, string PageUrl, string SetupName, string SetupUrl,
         string? SumsUrl, string? SigUrl);
@@ -147,6 +148,8 @@ public static class Updater
         if (!ReleaseSignature.Verify(ReleaseKey.PublicKey, sigText, r.SetupName, r.Version.ToString(), actual))
             throw new NotSignedException(T.UpdBadSignature);
 
+        if (!OperatingSystem.IsWindows())
+            return await InstallDebAsync(path);
         try
         {
             Process.Start(new ProcessStartInfo(path)
@@ -161,6 +164,43 @@ public static class Updater
             return false; // a rendszergazdai jóváhagyást elutasították
         }
         await Task.Delay(3000); // a telepítő megnyitotta a fájlt, mielőtt elengedjük
+        return true;
+    }
+
+    /// <summary>
+    /// Linux: a már ellenőrzött .deb telepítése a rendszer jelszókérőjével (pkexec), apt-tal (a függőségeket is
+    /// kezeli). Shell nincs a láncban: az elérési út egyetlen argumentum. Siker után a program újraindul.
+    /// Hamis: a jóváhagyást elutasították vagy a telepítés nem sikerült (a naplóban a kilépési kód).
+    /// </summary>
+    private static async Task<bool> InstallDebAsync(string path)
+    {
+        const string pkexec = "/usr/bin/pkexec", apt = "/usr/bin/apt-get";
+        if (!File.Exists(pkexec) || !File.Exists(apt))
+            throw new NotSignedException(T.UpdNoPkexec);
+        var psi = new ProcessStartInfo(pkexec) { UseShellExecute = false };
+        foreach (var a in new[] { apt, "install", "-y", "--no-install-recommends", path })
+            psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi);
+        if (p == null)
+            return false;
+        await p.WaitForExitAsync();
+        if (p.ExitCode != 0)
+        {
+            Log.Write($"Frissítés: az apt/pkexec kilépési kódja {p.ExitCode}");
+            return false;
+        }
+        // Az új példány akkor indul, amikor ez már kilépett (különben csak ennek az ablakát hozná elő).
+        try
+        {
+            var restart = new ProcessStartInfo("/bin/sh") { UseShellExecute = false };
+            restart.ArgumentList.Add("-c");
+            restart.ArgumentList.Add("sleep 3; exec /usr/bin/horton-cam-desktop");
+            Process.Start(restart);
+        }
+        catch (Exception e)
+        {
+            Log.Write($"Frissítés: az újraindítás nem sikerült: {e.Message}");
+        }
         return true;
     }
 

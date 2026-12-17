@@ -5,13 +5,14 @@ rem Horton Cam Desktop - telepito keszitese: nativ reteg + kamera-DLL (CMake), a
 rem C++ futtatokonyvtar az app mellé, majd Inno Setup. Eredmeny: ..\release\HortonCam-Desktop-VERZIO-setup.exe
 rem Sima felhasznalokent futtathato (a telepites maga kér rendszergazdai jogot).
 set "HERE=%~dp0"
-if not defined HCD_VER set "HCD_VER=0.1.3-beta"
-if not defined HCD_FILEVER set "HCD_FILEVER=0.1.3.0"
+if not defined HCD_VER set "HCD_VER=0.2.0-beta"
+if not defined HCD_FILEVER set "HCD_FILEVER=0.2.0.0"
 title Horton Cam Desktop - telepito %HCD_VER%
 set "LOG=%HERE%telepito_log.txt"
 echo === %date% %time% %HCD_VER% === > "%LOG%"
 
 where dotnet >nul 2>&1 || ( echo Nincs telepitve a .NET SDK ^(dotnet^). & call :szunet & exit /b 1 )
+dotnet --list-sdks 2>nul | findstr /b /c:"10." >nul || ( echo A .NET 10 SDK kell ^(https://dotnet.microsoft.com/download/dotnet/10.0^). Telepitsd, majd futtasd ujra. & call :szunet & exit /b 1 )
 set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
 if not exist "%ISCC%" set "ISCC=%LocalAppData%\Programs\Inno Setup 6\ISCC.exe"
 if not exist "%ISCC%" ( echo Nincs telepitve az Inno Setup 6. & call :szunet & exit /b 1 )
@@ -19,7 +20,7 @@ if not exist "%ISCC%" ( echo Nincs telepitve az Inno Setup 6. & call :szunet & e
 taskkill /im HortonCamDesktop.exe /f >nul 2>&1
 
 echo 1/4 Nativ reteg es kamera-DLL (CMake, Release)...
-cmake -S "%HERE%." -B "%HERE%build" -G "Visual Studio 17 2022" -A x64 >> "%LOG%" 2>&1 || goto hiba
+cmake -S "%HERE%." -B "%HERE%build" -G "Visual Studio 17 2022" -A x64 -DHCD_VERSION_STR=%HCD_VER% >> "%LOG%" 2>&1 || goto hiba
 cmake --build "%HERE%build" --config Release --target hortoncam-desktop HortonCamVCam >> "%LOG%" 2>&1 || goto hiba
 
 echo 2/4 Alkalmazas (.NET, onallo csomag)...

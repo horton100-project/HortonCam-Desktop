@@ -2,7 +2,7 @@
  * Horton Cam Desktop – állapotkép rajzolása (GDI → NV12)
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
-#include "hcd-internal.h"
+#include "hcd-port.h"
 #include "../vcam/hc_vcam_shm.h"
 
 #include <stdlib.h>

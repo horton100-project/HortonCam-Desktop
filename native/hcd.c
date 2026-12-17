@@ -1,10 +1,11 @@
 /*
- * Horton Cam Desktop – natív réteg: telefon → méretezés/forgatás → virtuális kamera (osztott memória)
+ * Horton Cam Desktop – natív réteg: telefon → méretezés/forgatás → virtuális kamera
+ * (Windows: osztott memória a kamera-DLL-nek, Linux: v4l2loopback – lásd hcd-out-*.c)
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #define HCD_BUILD
 #include "hcd.h"
-#include "hcd-internal.h"
+#include "hcd-port.h"
 
 #include "hc-client.h"
 #include "hc-identity.h"
@@ -13,7 +14,6 @@
 #include "hc-platform.h"
 #include "hc-threading.h"
 #include "hc-util.h"
-#include "../vcam/hc_vcam_shm.h"
 
 #include <psa/crypto.h>
 #include <libswscale/swscale.h>
@@ -42,35 +42,34 @@ struct slot {
 	hc_client *client;
 	char name[64];
 
-	/* osztott memória + képátalakítás: a lock védi */
-	SRWLOCK lock;
-	HANDLE map;
-	hc_vcam_shm *shm;
-	ULONGLONG last_open_try;
-	ULONGLONG last_write_ms;
+	/* kimenet + képátalakítás: a lock védi */
+	hc_mutex lock;
+	hcd_out *out;
+	uint64_t last_open_try;
+	uint64_t last_write_ms;
 	struct SwsContext *sws;
 	int sws_key[7];
 	uint8_t *scaled;
 	size_t scaled_cap;
-	char status_key[256]; /* az utoljára kirajzolt állapotkép szövege */
+	char status_key[448]; /* az utoljára kirajzolt állapotkép szövege */
 	uint8_t *status_frame;
 
-	volatile LONG fill;    /* 0 = teljes kép sávokkal, 1 = kitöltés (vágás) */
-	volatile LONG preview; /* a felület előnézetet kér (a telefon ilyenkor sem szünetel) */
+	volatile long fill;    /* 0 = teljes kép sávokkal, 1 = kitöltés (vágás) */
+	volatile long preview; /* a felület előnézetet kér (a telefon ilyenkor sem szünetel) */
 	uint8_t *canvas;       /* kép összeállítása, ha a kamerát épp senki nem használja (csak előnézet) */
 	struct SwsContext *prev_sws;
 	uint8_t *prev_buf; /* BGRA, HCD_PREVIEW_W x HCD_PREVIEW_H */
 	int64_t prev_seq;
-	ULONGLONG last_prev_ms;
+	uint64_t last_prev_ms;
 	bool idle;          /* készenlétet kértünk a telefontól */
-	ULONGLONG consumer_off_since;
-	ULONGLONG resume_ms;
+	uint64_t consumer_off_since;
+	uint64_t resume_ms;
 
-	volatile LONG64 last_video_ms;
-	volatile LONG64 frames_in;
-	LONG64 fps_frames;
-	ULONGLONG fps_t;
-	volatile LONG fps_x100;
+	volatile int64_t last_video_ms;
+	volatile int64_t frames_in;
+	int64_t fps_frames;
+	uint64_t fps_t;
+	volatile long fps_x100;
 };
 
 static struct {
@@ -78,11 +77,12 @@ static struct {
 	hcd_event_fn cb;
 	void *ctx;
 	struct hc_identity id;
-	SRWLOCK table; /* a kamera-helyek indítása/leállítása */
+	hc_mutex table; /* a kamera-helyek indítása/leállítása */
 	struct slot slots[HCD_MAX_SLOTS];
-	HANDLE pump;
-	HANDLE pump_stop;
-} g = {.table = SRWLOCK_INIT};
+	hc_thread pump;
+	volatile long pump_stop;
+	volatile long lang_en; /* a kamera-képek szövegei angolul */
+} g = {.table = HC_MUTEX_INIT};
 
 static void emit(int slot, int ev, int arg, const char *text, const void *data, int len)
 {
@@ -96,76 +96,45 @@ static void core_log(int level, const char *msg)
 	emit(-1, HCD_EV_LOG, level, msg, NULL, 0);
 }
 
-/* ------------------------------------------------------------------ osztott memória */
+/* ------------------------------------------------------------------ kimenet (virtuális kamera) */
 
-static void shm_close_locked(struct slot *s)
+static void out_close_locked(struct slot *s)
 {
-	if (s->shm) {
-		InterlockedExchange64(&s->shm->heartbeat_ms, 0); /* azonnal az „indítsd el az appot” kép */
-		UnmapViewOfFile(s->shm);
-		s->shm = NULL;
-	}
-	if (s->map) {
-		CloseHandle(s->map);
-		s->map = NULL;
-	}
+	hcd_out_close(s->out);
+	s->out = NULL;
 }
 
-/* A memóriát a kamera-DLL hozza létre, amikor egy app használni kezdi a kamerát; addig próbálkozunk. */
-static void shm_try_open_locked(struct slot *s)
+/* Windowson a memóriát a kamera-DLL hozza létre, amikor egy app használni kezdi a kamerát; Linuxon az eszköz a
+ * hcd_vcam_add után van meg. Addig másodpercenként próbálkozunk. */
+static void out_try_open_locked(struct slot *s)
 {
-	if (s->shm)
+	if (s->out)
 		return;
-	ULONGLONG now = GetTickCount64();
+	uint64_t now = hcd_now_ms();
 	if (now - s->last_open_try < 1000)
 		return;
 	s->last_open_try = now;
-	wchar_t name[64];
-	swprintf(name, 64, HC_VCAM_SHM_NAME_FMT, (unsigned)s->index);
-	HANDLE map = OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, name);
-	if (!map)
-		return;
-	hc_vcam_shm *m = MapViewOfFile(map, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(hc_vcam_shm));
-	if (!m || m->magic != HC_VCAM_MAGIC || m->version != HC_VCAM_VERSION || m->width != HC_VCAM_W ||
-	    m->height != HC_VCAM_H) {
-		hc_log(HC_LOG_WARNING, "[%d] a virtuális kamera osztott memóriája nem megfelelő verziójú", s->index);
-		if (m)
-			UnmapViewOfFile(m);
-		CloseHandle(map);
-		return;
-	}
-	s->map = map;
-	s->shm = m;
-	hc_log(HC_LOG_INFO, "[%d] a virtuális kamera elérhető", s->index);
+	s->out = hcd_out_open(s->index);
 }
 
-/* Írás a hátsó pufferbe: begin → kitöltés → commit (a protokoll: hc_vcam_shm.h). */
-static uint8_t *frame_begin(hc_vcam_shm *m, LONG *b)
+static bool consumer_active(struct slot *s)
 {
-	*b = 1 - (InterlockedCompareExchange((volatile LONG *)&m->front, 0, 0) & 1);
-	InterlockedExchange64(&m->frame_seq[*b], 0);
-	return m->frames[*b];
+	return s->out && hcd_out_consumer(s->out);
 }
 
-static void frame_commit(struct slot *s, hc_vcam_shm *m, LONG b)
+/* Kép a kamerára; ha a kimenet elromlott (pl. az eszközt törölték), lezárjuk, később újranyitjuk. */
+static void out_commit_locked(struct slot *s, uint64_t now)
 {
-	LONG64 seq = InterlockedIncrement64(&m->seq);
-	InterlockedExchange64(&m->frame_seq[b], seq);
-	InterlockedExchange((volatile LONG *)&m->front, b);
-	ULONGLONG now = GetTickCount64();
-	InterlockedExchange64(&m->heartbeat_ms, (LONG64)now);
-	s->last_write_ms = now;
-}
-
-static bool consumer_active(hc_vcam_shm *m)
-{
-	return InterlockedCompareExchange((volatile LONG *)&m->consumer_active, 0, 0) != 0;
+	if (hcd_out_commit(s->out))
+		s->last_write_ms = now;
+	else
+		out_close_locked(s);
 }
 
 /* ------------------------------------------------------------------ képátalakítás */
 
-#define W HC_VCAM_W
-#define H HC_VCAM_H
+#define W HCD_W
+#define H HCD_H
 
 /* Fekete keret a dw×dh-s kép körül (ox, oy páros). */
 static void fill_borders(uint8_t *f, int ox, int oy, int dw, int dh)
@@ -257,7 +226,7 @@ static bool ensure_sws(struct slot *s, const struct hc_frame *f, int cw, int ch,
 }
 
 /* Előnézet a kész (1080p NV12) képből: kicsinyítés BGRA-ra. A lock alatt hívandó. */
-static void make_preview(struct slot *s, const uint8_t *nv12, ULONGLONG now)
+static void make_preview(struct slot *s, const uint8_t *nv12, uint64_t now)
 {
 	if (!s->prev_buf) {
 		s->prev_buf = malloc((size_t)HCD_PREVIEW_W * HCD_PREVIEW_H * 4);
@@ -282,16 +251,16 @@ static void make_preview(struct slot *s, const uint8_t *nv12, ULONGLONG now)
 }
 
 /* Hova kerüljön a kép: a kamerára (ha egy app használja) és/vagy az előnézetbe. A lock alatt hívandó. */
-static uint8_t *target_begin(struct slot *s, hc_vcam_shm *m, ULONGLONG now, bool *to_cam, bool *to_prev, LONG *b)
+static uint8_t *target_begin(struct slot *s, uint64_t now, bool *to_cam, bool *to_prev)
 {
-	*to_cam = m && consumer_active(m) && now - s->last_write_ms >= MIN_WRITE_MS;
-	*to_prev = InterlockedCompareExchange(&s->preview, 0, 0) && now - s->last_prev_ms >= PREVIEW_MS;
+	*to_cam = consumer_active(s) && now - s->last_write_ms >= MIN_WRITE_MS;
+	*to_prev = hc_atomic_load(&s->preview) && now - s->last_prev_ms >= PREVIEW_MS;
 	if (*to_cam)
-		return frame_begin(m, b);
+		return hcd_out_begin(s->out);
 	if (!*to_prev)
 		return NULL;
 	if (!s->canvas)
-		s->canvas = malloc(HC_VCAM_FRAME_BYTES);
+		s->canvas = malloc(HCD_FRAME_BYTES);
 	if (!s->canvas)
 		*to_prev = false;
 	return s->canvas;
@@ -300,16 +269,15 @@ static uint8_t *target_begin(struct slot *s, hc_vcam_shm *m, ULONGLONG now, bool
 static void on_frame(void *ctx, const struct hc_frame *f)
 {
 	struct slot *s = ctx;
-	ULONGLONG now = GetTickCount64();
-	InterlockedExchange64(&s->last_video_ms, (LONG64)now);
-	InterlockedIncrement64(&s->frames_in);
+	uint64_t now = hcd_now_ms();
+	hcd_a64_store(&s->last_video_ms, (int64_t)now);
+	hcd_a64_inc(&s->frames_in);
 	if (f->width < 2 || f->height < 2)
 		return;
 
-	AcquireSRWLockExclusive(&s->lock);
-	hc_vcam_shm *m = s->shm;
-	bool to_cam = (m && consumer_active(m) && now - s->last_write_ms >= MIN_WRITE_MS) ||
-		      (InterlockedCompareExchange(&s->preview, 0, 0) && now - s->last_prev_ms >= PREVIEW_MS);
+	hc_mutex_lock(&s->lock);
+	bool to_cam = (consumer_active(s) && now - s->last_write_ms >= MIN_WRITE_MS) ||
+		      (hc_atomic_load(&s->preview) && now - s->last_prev_ms >= PREVIEW_MS);
 	if (!to_cam)
 		goto out; /* senki nem kéri a képet */
 
@@ -322,7 +290,7 @@ static void on_frame(void *ctx, const struct hc_frame *f)
 	uint32_t rw = (rot % 180) ? f->height : f->width, rh = (rot % 180) ? f->width : f->height;
 	int cx = 0, cy = 0, cw = (int)f->width, ch = (int)f->height; /* a felhasznált forrásterület */
 	int dw, dh; /* a kép mérete a kimeneten (középre) */
-	if (InterlockedCompareExchange(&s->fill, 0, 0)) {
+	if (hc_atomic_load(&s->fill)) {
 		/* kitöltés: a forrásból a kimenet arányának megfelelő középső részt vágjuk ki */
 		dw = W;
 		dh = H;
@@ -367,9 +335,8 @@ static void on_frame(void *ctx, const struct hc_frame *f)
 		src[2] = f->data[2] + (size_t)(cy / 2) * f->linesize[2] + cx / 2;
 	}
 	int sstride[4] = {(int)f->linesize[0], (int)f->linesize[1], (int)f->linesize[2], 0};
-	LONG b = 0;
 	bool to_prev;
-	uint8_t *dst = target_begin(s, m, now, &to_cam, &to_prev, &b);
+	uint8_t *dst = target_begin(s, now, &to_cam, &to_prev);
 	if (!dst)
 		goto out;
 	if (rot == 0 && !fh && !fv) {
@@ -382,7 +349,7 @@ static void on_frame(void *ctx, const struct hc_frame *f)
 			uint8_t *n = realloc(s->scaled, need);
 			if (!n) {
 				if (to_cam)
-					InterlockedExchange64(&m->frame_seq[b], 0); /* üres marad, az előző kép él */
+					hcd_out_abort(s->out); /* a kamera az előző képet tartja */
 				goto out;
 			}
 			s->scaled = n;
@@ -399,9 +366,9 @@ static void on_frame(void *ctx, const struct hc_frame *f)
 	if (to_prev)
 		make_preview(s, dst, now);
 	if (to_cam)
-		frame_commit(s, m, b);
+		out_commit_locked(s, now);
 out:
-	ReleaseSRWLockExclusive(&s->lock);
+	hc_mutex_unlock(&s->lock);
 }
 
 /* ------------------------------------------------------------------ mag-visszahívások */
@@ -421,7 +388,7 @@ static void on_qr_hide(void *ctx, bool was_showing)
 static void on_clear(void *ctx)
 {
 	struct slot *s = ctx;
-	InterlockedExchange64(&s->last_video_ms, 0); /* állapotkép (pl. hővédelmi szünet) */
+	hcd_a64_store(&s->last_video_ms, 0); /* állapotkép (pl. hővédelmi szünet) */
 }
 
 static void on_paired(void *ctx, const uint8_t fp[32], const char *name)
@@ -444,21 +411,27 @@ static void on_view(void *ctx, const struct hc_view *v)
 	emit(s->index, HCD_EV_VIEW, 0, NULL, &out, (int)sizeof(out));
 }
 
+/* A kamera-képeken és a hőállapotban megjelenő szövegek (magyar / angol, hcd_set_lang). */
+static const char *tr(const char *hu, const char *en)
+{
+	return hc_atomic_load(&g.lang_en) ? en : hu;
+}
+
 static const char *on_text(void *ctx, const char *key)
 {
 	(void)ctx;
 	static const struct {
-		const char *k, *v;
+		const char *k, *hu, *en;
 	} t[] = {
-		{"HortonCam.ThermalState", "Hőállapot:"},
-		{"HortonCam.Thermal0", "teljes minőség"},
-		{"HortonCam.Thermal1", "melegszik – 24 FPS"},
-		{"HortonCam.Thermal2", "forró – 1080p"},
-		{"HortonCam.Thermal3", "túlmelegedett – közvetítés szünetel, hűl"},
+		{"HortonCam.ThermalState", "Hőállapot:", "Thermal state:"},
+		{"HortonCam.Thermal0", "teljes minőség", "full quality"},
+		{"HortonCam.Thermal1", "melegszik – 24 FPS", "warming up – 24 FPS"},
+		{"HortonCam.Thermal2", "forró – 1080p", "hot – 1080p"},
+		{"HortonCam.Thermal3", "túlmelegedett – közvetítés szünetel, hűl", "overheated – paused, cooling down"},
 	};
 	for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++)
 		if (strcmp(t[i].k, key) == 0)
-			return t[i].v;
+			return tr(t[i].hu, t[i].en);
 	return NULL;
 }
 
@@ -468,23 +441,23 @@ static void pump_slot(struct slot *s)
 {
 	struct hc_client_info info;
 	hc_client_get_info(s->client, &info);
-	ULONGLONG now = GetTickCount64();
+	uint64_t now = hcd_now_ms();
 
 	/* FPS másodpercenként */
 	if (now - s->fps_t >= 1000) {
-		LONG64 n = InterlockedCompareExchange64(&s->frames_in, 0, 0);
+		int64_t n = hcd_a64_load(&s->frames_in);
 		if (s->fps_t)
-			InterlockedExchange(&s->fps_x100, (LONG)((n - s->fps_frames) * 100000 / (LONG64)(now - s->fps_t)));
+			hc_atomic_set(&s->fps_x100, (long)((n - s->fps_frames) * 100000 / (int64_t)(now - s->fps_t)));
 		s->fps_frames = n;
 		s->fps_t = now;
 	}
 
-	AcquireSRWLockExclusive(&s->lock);
-	shm_try_open_locked(s);
-	hc_vcam_shm *m = s->shm;
+	hc_mutex_lock(&s->lock);
+	out_try_open_locked(s);
+	bool cam_used = consumer_active(s);
 
 	/* Készenlét: ha egy app sem használja a kamerát, a telefon szüneteljen (azonnal folytat, ha kell). */
-	bool consumer = (m && consumer_active(m)) || InterlockedCompareExchange(&s->preview, 0, 0);
+	bool consumer = cam_used || hc_atomic_load(&s->preview);
 	if (consumer) {
 		s->consumer_off_since = 0;
 		if (s->idle) {
@@ -501,30 +474,38 @@ static void pump_slot(struct slot *s)
 		}
 	}
 
-	LONG64 lv = InterlockedCompareExchange64(&s->last_video_ms, 0, 0);
-	bool video = lv && (LONG64)now - lv < VIDEO_FRESH_MS;
-	bool want_cam = m && consumer_active(m) && now - s->last_write_ms >= 500;
-	bool want_prev = InterlockedCompareExchange(&s->preview, 0, 0) && now - s->last_prev_ms >= 500;
+	int64_t lv = hcd_a64_load(&s->last_video_ms);
+	bool video = lv && (int64_t)now - lv < VIDEO_FRESH_MS;
+	bool want_cam = cam_used && now - s->last_write_ms >= 500;
+	bool want_prev = hc_atomic_load(&s->preview) && now - s->last_prev_ms >= 500;
 	if (!video && (want_cam || want_prev)) {
 		char line1[160], line2[256];
 		snprintf(line1, sizeof(line1), "Horton Cam – %s", info.paired && info.name[0] ? info.name : s->name);
 		if (!info.paired)
-			snprintf(line2, sizeof(line2), "Nincs párosítva – párosítsd a Horton Cam Desktop appban");
+			snprintf(line2, sizeof(line2), "%s",
+				 tr("Nincs párosítva – párosítsd a Horton Cam Desktop appban",
+				    "Not paired – pair it in the Horton Cam Desktop app"));
 		else if (info.in_use_elsewhere || info.phone_busy)
-			snprintf(line2, sizeof(line2), "A telefont most egy másik program használja (pl. OBS)");
+			snprintf(line2, sizeof(line2), "%s",
+				 tr("A telefont most egy másik program használja (pl. OBS)",
+				    "The phone is used by another program (e.g. OBS)"));
 		else if (info.thermal_text[0])
 			snprintf(line2, sizeof(line2), "%s", info.thermal_text);
 		else if (!info.connected)
-			snprintf(line2, sizeof(line2), "Nincs kapcsolat – nyisd meg a telefonon a Horton Cam appot");
+			snprintf(line2, sizeof(line2), "%s",
+				 tr("Nincs kapcsolat – nyisd meg a telefonon a Horton Cam appot",
+				    "Not connected – open the Horton Cam app on the phone"));
 		else if (s->resume_ms && now - s->resume_ms < 8000)
-			snprintf(line2, sizeof(line2), "A telefon kamerája indul…");
+			snprintf(line2, sizeof(line2), "%s", tr("A telefon kamerája indul…", "The phone camera is starting…"));
 		else
-			snprintf(line2, sizeof(line2), "Várakozás a telefonra… Nyisd meg rajta a Horton Cam appot");
-		char key[256];
+			snprintf(line2, sizeof(line2), "%s",
+				 tr("Várakozás a telefonra… Nyisd meg rajta a Horton Cam appot",
+				    "Waiting for the phone… Open the Horton Cam app on it"));
+		char key[sizeof(s->status_key)];
 		snprintf(key, sizeof(key), "%s\n%s", line1, line2);
 		if (!s->status_frame || strcmp(key, s->status_key) != 0) {
 			if (!s->status_frame)
-				s->status_frame = malloc(HC_VCAM_FRAME_BYTES);
+				s->status_frame = malloc(HCD_FRAME_BYTES);
 			if (s->status_frame && hcd_render_status(s->status_frame, line1, line2))
 				snprintf(s->status_key, sizeof(s->status_key), "%s", key);
 			else
@@ -532,33 +513,38 @@ static void pump_slot(struct slot *s)
 		}
 		if (s->status_frame && s->status_key[0]) {
 			if (want_cam) {
-				LONG b;
-				uint8_t *dst = frame_begin(m, &b);
-				memcpy(dst, s->status_frame, HC_VCAM_FRAME_BYTES);
-				frame_commit(s, m, b);
+				memcpy(hcd_out_begin(s->out), s->status_frame, HCD_FRAME_BYTES);
+				out_commit_locked(s, now);
 			}
 			if (want_prev)
 				make_preview(s, s->status_frame, now);
 		}
 	}
-	ReleaseSRWLockExclusive(&s->lock);
+	hc_mutex_unlock(&s->lock);
 }
 
-static DWORD WINAPI pump_main(LPVOID arg)
+static void *pump_main(void *arg)
 {
 	(void)arg;
 	hc_thread_set_name("hcd-pump");
-	while (WaitForSingleObject(g.pump_stop, 250) == WAIT_TIMEOUT) {
-		AcquireSRWLockShared(&g.table);
+	while (!hc_atomic_load(&g.pump_stop)) {
+		hc_mutex_lock(&g.table);
 		for (int i = 0; i < HCD_MAX_SLOTS; i++)
 			if (g.slots[i].running)
 				pump_slot(&g.slots[i]);
-		ReleaseSRWLockShared(&g.table);
+		hc_mutex_unlock(&g.table);
+		for (int w = 0; w < 250 && !hc_atomic_load(&g.pump_stop); w += 50)
+			hc_sleep_ms(50);
 	}
-	return 0;
+	return NULL;
 }
 
 /* ------------------------------------------------------------------ API */
+
+void hcd_set_lang(const char *lang)
+{
+	hc_atomic_set(&g.lang_en, lang && strncmp(lang, "hu", 2) != 0 ? 1 : 0);
+}
 
 int hcd_init(const char *config_dir, hcd_event_fn cb, void *ctx)
 {
@@ -584,15 +570,11 @@ int hcd_init(const char *config_dir, hcd_event_fn cb, void *ctx)
 	for (int i = 0; i < HCD_MAX_SLOTS; i++) {
 		memset(&g.slots[i], 0, sizeof(g.slots[i]));
 		g.slots[i].index = i;
-		InitializeSRWLock(&g.slots[i].lock);
+		hc_mutex_init(&g.slots[i].lock);
 	}
 	hc_mdns_start();
-	g.pump_stop = CreateEventW(NULL, TRUE, FALSE, NULL);
-	g.pump = g.pump_stop ? CreateThread(NULL, 0, pump_main, NULL, 0, NULL) : NULL;
-	if (!g.pump) {
-		if (g.pump_stop)
-			CloseHandle(g.pump_stop);
-		g.pump_stop = NULL;
+	hc_atomic_set(&g.pump_stop, 0);
+	if (!hc_thread_create(&g.pump, pump_main, NULL)) {
 		hc_mdns_stop();
 		hc_identity_free(&g.id);
 		hc_net_shutdown();
@@ -604,15 +586,9 @@ int hcd_init(const char *config_dir, hcd_event_fn cb, void *ctx)
 	return 0;
 }
 
-static void slot_stop_locked(struct slot *s)
+static void slot_release_locked(struct slot *s)
 {
-	if (!s->running)
-		return;
-	s->running = false;
-	hc_client_destroy(s->client); /* megvárja a szálat: utána nem jön visszahívás */
-	s->client = NULL;
-	AcquireSRWLockExclusive(&s->lock);
-	shm_close_locked(s);
+	out_close_locked(s);
 	sws_freeContext(s->sws);
 	s->sws = NULL;
 	free(s->scaled);
@@ -629,23 +605,45 @@ static void slot_stop_locked(struct slot *s)
 	s->prev_buf = NULL;
 	s->prev_seq = 0;
 	s->last_prev_ms = 0;
-	InterlockedExchange(&s->preview, 0);
-	ReleaseSRWLockExclusive(&s->lock);
 }
+
+static void slot_stop_locked(struct slot *s)
+{
+	if (!s->running)
+		return;
+	s->running = false;
+	hc_client_destroy(s->client); /* megvárja a szálat: utána nem jön visszahívás */
+	s->client = NULL;
+	hc_mutex_lock(&s->lock);
+	slot_release_locked(s);
+	hc_atomic_set(&s->preview, 0);
+	hc_mutex_unlock(&s->lock);
+}
+
+#ifndef _WIN32
+/* Linux: az eszköz csak lezárva törölhető (hcd_vcam_remove hívja); a pump később újranyitja, ha kell. */
+void hcd_slot_release_output(int slot)
+{
+	if (!g.inited || slot < 0 || slot >= HCD_MAX_SLOTS)
+		return;
+	struct slot *s = &g.slots[slot];
+	hc_mutex_lock(&s->lock);
+	out_close_locked(s);
+	s->last_open_try = hcd_now_ms(); /* egy másodpercig ne nyissa újra (közben törlődik / újra létrejön) */
+	hc_mutex_unlock(&s->lock);
+}
+#endif
 
 void hcd_shutdown(void)
 {
 	if (!g.inited)
 		return;
-	SetEvent(g.pump_stop);
-	WaitForSingleObject(g.pump, INFINITE);
-	CloseHandle(g.pump);
-	CloseHandle(g.pump_stop);
-	g.pump = g.pump_stop = NULL;
-	AcquireSRWLockExclusive(&g.table);
+	hc_atomic_set(&g.pump_stop, 1);
+	hc_thread_join(&g.pump);
+	hc_mutex_lock(&g.table);
 	for (int i = 0; i < HCD_MAX_SLOTS; i++)
 		slot_stop_locked(&g.slots[i]);
-	ReleaseSRWLockExclusive(&g.table);
+	hc_mutex_unlock(&g.table);
 	hc_mdns_stop();
 	hc_identity_free(&g.id);
 	mbedtls_psa_crypto_free();
@@ -698,7 +696,7 @@ int hcd_cam_start(int slot, const struct hcd_cam_settings *in, int pair_request)
 		return -1;
 	struct hc_client_settings st;
 	to_client_settings(in, &st);
-	AcquireSRWLockExclusive(&g.table);
+	hc_mutex_lock(&g.table);
 	struct slot *s = &g.slots[slot];
 	snprintf(s->name, sizeof(s->name), "%.*s", (int)sizeof(in->name) - 1, in->name);
 	if (!s->running) {
@@ -714,12 +712,12 @@ int hcd_cam_start(int slot, const struct hcd_cam_settings *in, int pair_request)
 		};
 		s->client = hc_client_create(&g.id, HCD_APP_NAME, &cb, pair_request != 0);
 		if (!s->client) {
-			ReleaseSRWLockExclusive(&g.table);
+			hc_mutex_unlock(&g.table);
 			return -2;
 		}
-		s->last_video_ms = 0;
+		hcd_a64_store(&s->last_video_ms, 0);
 		s->fps_t = 0;
-		s->fps_x100 = 0;
+		hc_atomic_set(&s->fps_x100, 0);
 		/* Indulás készenlétben (a CONFIG már ezt kéri); ha egy app használja a kamerát, azonnal folytat. */
 		s->idle = true;
 		s->consumer_off_since = 0;
@@ -730,7 +728,7 @@ int hcd_cam_start(int slot, const struct hcd_cam_settings *in, int pair_request)
 		hc_client_request_pairing(s->client);
 	}
 	hc_client_update(s->client, &st);
-	ReleaseSRWLockExclusive(&g.table);
+	hc_mutex_unlock(&g.table);
 	return 0;
 }
 
@@ -738,26 +736,26 @@ void hcd_cam_stop(int slot)
 {
 	if (!g.inited || !valid_slot(slot))
 		return;
-	AcquireSRWLockExclusive(&g.table);
+	hc_mutex_lock(&g.table);
 	slot_stop_locked(&g.slots[slot]);
-	ReleaseSRWLockExclusive(&g.table);
+	hc_mutex_unlock(&g.table);
 }
 
 void hcd_cam_request_pairing(int slot)
 {
 	if (!g.inited || !valid_slot(slot))
 		return;
-	AcquireSRWLockShared(&g.table);
+	hc_mutex_lock(&g.table);
 	if (g.slots[slot].running)
 		hc_client_request_pairing(g.slots[slot].client);
-	ReleaseSRWLockShared(&g.table);
+	hc_mutex_unlock(&g.table);
 }
 
 void hcd_cam_set_preview(int slot, int on)
 {
 	if (!g.inited || !valid_slot(slot))
 		return;
-	InterlockedExchange(&g.slots[slot].preview, on ? 1 : 0);
+	hc_atomic_set(&g.slots[slot].preview, on ? 1 : 0);
 }
 
 int64_t hcd_cam_preview(int slot, uint8_t *bgra, int32_t stride, int64_t last_seq)
@@ -765,9 +763,9 @@ int64_t hcd_cam_preview(int slot, uint8_t *bgra, int32_t stride, int64_t last_se
 	if (!g.inited || !valid_slot(slot) || !bgra || stride < HCD_PREVIEW_W * 4)
 		return 0;
 	int64_t seq = 0;
-	AcquireSRWLockShared(&g.table);
+	hc_mutex_lock(&g.table);
 	struct slot *s = &g.slots[slot];
-	AcquireSRWLockShared(&s->lock);
+	hc_mutex_lock(&s->lock);
 	if (s->running && s->prev_buf && s->prev_seq > 0) {
 		seq = s->prev_seq;
 		if (seq != last_seq)
@@ -775,8 +773,8 @@ int64_t hcd_cam_preview(int slot, uint8_t *bgra, int32_t stride, int64_t last_se
 				memcpy(bgra + (size_t)y * stride, s->prev_buf + (size_t)y * HCD_PREVIEW_W * 4,
 				       (size_t)HCD_PREVIEW_W * 4);
 	}
-	ReleaseSRWLockShared(&s->lock);
-	ReleaseSRWLockShared(&g.table);
+	hc_mutex_unlock(&s->lock);
+	hc_mutex_unlock(&g.table);
 	return seq;
 }
 
@@ -784,7 +782,7 @@ void hcd_cam_set_fill(int slot, int fill)
 {
 	if (!g.inited || !valid_slot(slot))
 		return;
-	InterlockedExchange(&g.slots[slot].fill, fill ? 1 : 0);
+	hc_atomic_set(&g.slots[slot].fill, fill ? 1 : 0);
 }
 
 void hcd_cam_set_view(int slot, const struct hcd_view *v)
@@ -802,10 +800,10 @@ void hcd_cam_set_view(int slot, const struct hcd_view *v)
 		snprintf(hv.camera, sizeof(hv.camera), "%s", cam);
 	hv.light = v->light != 0;
 	hv.light_level = (v->light_level >= 1 && v->light_level <= 100) ? v->light_level : 0;
-	AcquireSRWLockShared(&g.table);
+	hc_mutex_lock(&g.table);
 	if (g.slots[slot].running)
 		hc_client_set_view(g.slots[slot].client, &hv);
-	ReleaseSRWLockShared(&g.table);
+	hc_mutex_unlock(&g.table);
 }
 
 int hcd_cam_status(int slot, struct hcd_status *out)
@@ -815,7 +813,7 @@ int hcd_cam_status(int slot, struct hcd_status *out)
 	memset(out, 0, sizeof(*out));
 	if (!g.inited || !valid_slot(slot))
 		return -1;
-	AcquireSRWLockShared(&g.table);
+	hc_mutex_lock(&g.table);
 	struct slot *s = &g.slots[slot];
 	if (s->running) {
 		struct hc_client_info info;
@@ -834,15 +832,15 @@ int hcd_cam_status(int slot, struct hcd_status *out)
 			snprintf(out->cams[i].id, sizeof(out->cams[i].id), "%s", info.cams[i].id);
 			snprintf(out->cams[i].label, sizeof(out->cams[i].label), "%s", info.cams[i].label);
 		}
-		LONG64 lv = InterlockedCompareExchange64(&s->last_video_ms, 0, 0);
-		out->streaming = lv && (LONG64)GetTickCount64() - lv < VIDEO_FRESH_MS;
-		out->fps = out->streaming ? (float)InterlockedCompareExchange(&s->fps_x100, 0, 0) / 100.0f : 0.0f;
-		AcquireSRWLockShared(&s->lock);
-		out->vcam_connected = s->shm != NULL;
+		int64_t lv = hcd_a64_load(&s->last_video_ms);
+		out->streaming = lv && (int64_t)hcd_now_ms() - lv < VIDEO_FRESH_MS;
+		out->fps = out->streaming ? (float)hc_atomic_load(&s->fps_x100) / 100.0f : 0.0f;
+		hc_mutex_lock(&s->lock);
+		out->vcam_connected = s->out != NULL;
 		out->idle = s->idle;
-		out->consumer = s->shm && consumer_active(s->shm);
-		ReleaseSRWLockShared(&s->lock);
+		out->consumer = consumer_active(s);
+		hc_mutex_unlock(&s->lock);
 	}
-	ReleaseSRWLockShared(&g.table);
+	hc_mutex_unlock(&g.table);
 	return 0;
 }

@@ -15,11 +15,16 @@ public sealed class App : Application
 {
     private Controller? _ctl;
     private MainWindow? _main;
-    private EventWaitHandle? _showEvent;
-    private Thread? _showThread;
     private volatile bool _exiting;
     private static App? _instance;
     private IClassicDesktopStyleApplicationLifetime? _desktop;
+
+    /// <summary>A második indítás jelzése (háttérszálról): az ablak előjön.</summary>
+    public static void RequestShow()
+    {
+        if (_instance is { } a && !a._exiting)
+            Dispatcher.UIThread.Post(a.ShowMain);
+    }
 
     /// <summary>Kilépés a programból (pl. frissítés telepítése előtt).</summary>
     public static void ExitApp()
@@ -74,18 +79,6 @@ public sealed class App : Application
         tray.Clicked += (_, _) => ShowMain();
         TrayIcon.SetIcons(this, new TrayIcons { tray });
 
-        // A második indítás jelez: az ablak előjön.
-        _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.ShowEventName);
-        _showThread = new Thread(() =>
-        {
-            while (!_exiting)
-            {
-                if (_showEvent.WaitOne(500) && !_exiting)
-                    Dispatcher.UIThread.Post(ShowMain);
-            }
-        }) { IsBackground = true, Name = "HortonCam-show" };
-        _showThread.Start();
-
         if (!Program.StartInTray)
             ShowMain();
         base.OnFrameworkInitializationCompleted();
@@ -104,8 +97,6 @@ public sealed class App : Application
         _main?.PrepareExit();
         _ctl?.CancelPairing();
         _ctl?.Shutdown(); // a kamerák megmaradnak: „Indítsd el a Horton Cam Desktop alkalmazást” képpel
-        _showThread?.Join(1000);
-        _showEvent?.Dispose();
         desktop.Shutdown(0);
     }
 }

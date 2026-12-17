@@ -1,0 +1,3 @@
+# Horton Cam Desktop: a bejelentkezett (helyi) felhasználó hozhat létre és törölhet v4l2loopback virtuális kamerát.
+# A létrejövő /dev/videoN eszközökre a rendszer saját szabálya (70-uaccess) ad jogot.
+KERNEL=="v4l2loopback", SUBSYSTEM=="misc", TAG+="uaccess"

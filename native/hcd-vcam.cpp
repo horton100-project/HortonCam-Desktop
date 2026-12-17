@@ -1,7 +1,7 @@
 // Horton Cam Desktop – a Windows virtuális kamera felvétele / törlése
 // SPDX-License-Identifier: GPL-2.0-or-later
 #define HCD_BUILD
-#include "hcd-internal.h"
+#include "hcd-port.h"
 #include "hcd.h"
 #include "../vcam/hc_vcam_shm.h"
 
@@ -40,9 +40,12 @@ struct MfScope {
 	}
 };
 
-HRESULT camera(int slot, const wchar_t *name, bool add)
+HRESULT camera(int slot, const char *utf8, bool add)
 {
-	if (slot < 0 || slot >= HC_VCAM_MAX_SLOTS || !name || !*name)
+	if (slot < 0 || slot >= HC_VCAM_MAX_SLOTS || !utf8 || !*utf8)
+		return E_INVALIDARG;
+	wchar_t name[128];
+	if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8, -1, name, 128))
 		return E_INVALIDARG;
 	MfScope scope;
 	if (FAILED(scope.hr))
@@ -60,12 +63,12 @@ HRESULT camera(int slot, const wchar_t *name, bool add)
 
 } // namespace
 
-extern "C" int32_t hcd_vcam_add(int slot, const wchar_t *name)
+extern "C" int32_t hcd_vcam_add(int slot, const char *name)
 {
 	return camera(slot, name, true);
 }
 
-extern "C" int32_t hcd_vcam_remove(int slot, const wchar_t *name)
+extern "C" int32_t hcd_vcam_remove(int slot, const char *name)
 {
 	return camera(slot, name, false);
 }

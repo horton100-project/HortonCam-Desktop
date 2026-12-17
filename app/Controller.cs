@@ -29,10 +29,12 @@ public sealed class Controller
         try
         {
             rc = Native.Init(Store.Dir, OnNativeEvent);
+            if (rc == 0)
+                Native.SetLang(T.Hu ? "hu" : "en");
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
-            Log.Write($"A natív réteg (hortoncam-desktop.dll) nem tölthető be: {e.Message}");
+            Log.Write($"A natív réteg (hortoncam-desktop) nem tölthető be: {e.Message}");
             return -200;
         }
         if (rc != 0)
@@ -61,7 +63,8 @@ public sealed class Controller
         Native.hcd_cam_set_fill(p.Slot, p.Fill ? 1 : 0);
         int hr = Native.VcamAdd(p.Slot, p.CameraName);
         // A már meglévő (tartós) kamerát a Windows nem engedi újra felvenni: ez indításkor rendben van.
-        if (hr < 0 && !(hr == E_ACCESSDENIED && !newCamera))
+        // (Linuxon a natív réteg név alapján megtalálja a meglévőt, ott ez nem fordul elő.)
+        if (hr < 0 && !(OperatingSystem.IsWindows() && hr == E_ACCESSDENIED && !newCamera))
         {
             Log.Write($"[{p.Slot}] kamera felvétele sikertelen: 0x{hr:X8}");
             Error?.Invoke(T.ErrCamera(hr));
@@ -265,33 +268,73 @@ public sealed class Controller
     public event Action<Phone>? PhoneViewChanged;
 }
 
-/// <summary>Indítás a Windowszal: HKCU\...\Run (rendszergazdai jog nélkül, csak ennek a felhasználónak).</summary>
+/// <summary>
+/// Automatikus indítás bejelentkezéskor, rendszergazdai jog nélkül, csak ennek a felhasználónak.
+/// Windows: HKCU\...\Run. Linux: ~/.config/autostart/horton-cam-desktop.desktop (XDG).
+/// </summary>
 public static class Autostart
 {
     private const string Key = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string Value = "Horton Cam Desktop";
 
+    private static string XdgFile()
+    {
+        var cfg = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+        if (string.IsNullOrEmpty(cfg) || !System.IO.Path.IsPathRooted(cfg))
+            cfg = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config");
+        return System.IO.Path.Combine(cfg, "autostart", "horton-cam-desktop.desktop");
+    }
+
+    /// <summary>Linuxon a csomag indítója (/usr/bin), ha van; különben a futó program.</summary>
+    private static string LinuxExe() =>
+        System.IO.File.Exists("/usr/bin/horton-cam-desktop") ? "/usr/bin/horton-cam-desktop" : Environment.ProcessPath ?? "";
+
     public static bool IsEnabled()
     {
-        using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Key);
-        return k?.GetValue(Value) is string;
+        if (OperatingSystem.IsWindows())
+        {
+            using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(Key);
+            return k?.GetValue(Value) is string;
+        }
+        return System.IO.File.Exists(XdgFile());
     }
 
     public static void Set(bool on)
     {
         try
         {
-            using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Key);
-            if (on)
+            if (OperatingSystem.IsWindows())
             {
-                string exe = Environment.ProcessPath ?? "";
-                if (exe.Length > 0)
-                    k.SetValue(Value, $"\"{exe}\" --tray");
+                using var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(Key);
+                if (on)
+                {
+                    string exe = Environment.ProcessPath ?? "";
+                    if (exe.Length > 0)
+                        k.SetValue(Value, $"\"{exe}\" --tray");
+                }
+                else
+                {
+                    k.DeleteValue(Value, false);
+                }
+                return;
             }
-            else
+            var file = XdgFile();
+            if (!on)
             {
-                k.DeleteValue(Value, false);
+                System.IO.File.Delete(file);
+                return;
             }
+            string path = LinuxExe();
+            // A .desktop Exec sorában az idézőjel, a \ és a $ ` különleges: ilyen útvonalat nem írunk be.
+            if (path.Length == 0 || path.IndexOfAny(new[] { '"', '\\', '$', '`', '\n', '\r' }) >= 0)
+                return;
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!);
+            var text = "[Desktop Entry]\nType=Application\nName=Horton Cam Desktop\n" +
+                       $"Exec=\"{path}\" --tray\nIcon=horton-cam-desktop\nTerminal=false\n" +
+                       "X-GNOME-Autostart-enabled=true\nNoDisplay=false\n";
+            var tmp = file + ".tmp";
+            System.IO.File.WriteAllText(tmp, text);
+            System.IO.File.Move(tmp, file, true);
         }
         catch (Exception e)
         {

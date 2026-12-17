@@ -1,5 +1,6 @@
 // Horton Cam Desktop – felületi szövegek (magyar, angol; a Windows nyelve szerint)
 // SPDX-License-Identifier: GPL-2.0-or-later
+using System;
 using System.Globalization;
 
 namespace HortonCam.Desktop;
@@ -129,7 +130,12 @@ public static class T
         "The release signature is invalid – the downloaded file will not be installed.");
     public static string UpdBadSums => S("Hiányzik vagy hibás az ellenőrzőösszeg-fájl.", "The checksum file is missing or bad.");
     public static string UpdDamaged => S("A letöltött fájl sérült (ellenőrzőösszeg-eltérés).", "The downloaded file is damaged (checksum mismatch).");
-    public static string UpdUacDeclined => S("A telepítéshez rendszergazdai jóváhagyás kell.", "Installing needs administrator approval.");
+    public static string UpdUacDeclined => OperatingSystem.IsWindows()
+        ? S("A telepítéshez rendszergazdai jóváhagyás kell.", "Installing needs administrator approval.")
+        : S("A frissítés nem települt (elutasított jóváhagyás vagy apt-hiba – részletek a naplóban).",
+            "The update was not installed (approval declined or apt error – see the log).");
+    public static string UpdNoPkexec => S("A frissítés telepítéséhez a pkexec és az apt-get kell. Töltsd le kézzel a .deb csomagot a kiadások oldaláról.",
+        "Installing the update needs pkexec and apt-get. Download the .deb package from the releases page.");
 
     public static string ErrInit(int rc) => S($"A Horton Cam Desktop nem tudott elindulni (hiba: {rc}). Részletek: naplo.txt",
         $"Horton Cam Desktop could not start (error: {rc}). Details: naplo.txt");

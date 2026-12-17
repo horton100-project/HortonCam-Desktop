@@ -13,16 +13,17 @@
 #pragma once
 
 #include <stdint.h>
-#include <wchar.h>
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#ifdef HCD_BUILD
+#if defined(_WIN32) && defined(HCD_BUILD)
 #define HCD_API __declspec(dllexport)
-#else
+#elif defined(_WIN32)
 #define HCD_API __declspec(dllimport)
+#else
+#define HCD_API __attribute__((visibility("default")))
 #endif
 
 #define HCD_MAX_SLOTS 8
@@ -100,9 +101,12 @@ HCD_API int64_t hcd_cam_preview(int slot, uint8_t *bgra, int32_t stride, int64_t
 HCD_API void hcd_cam_set_fill(int slot, int fill);
 HCD_API int hcd_cam_status(int slot, struct hcd_status *out);
 
-/* A Windows virtuális kamera felvétele / törlése (tartós, a felhasználónak). HRESULT. */
-HCD_API int32_t hcd_vcam_add(int slot, const wchar_t *name);
-HCD_API int32_t hcd_vcam_remove(int slot, const wchar_t *name);
+/* A virtuális kamera felvétele / törlése (UTF-8 név). Windows: tartós kamera a felhasználónak (HRESULT);
+ * Linux: v4l2loopback-eszköz a gép újraindításáig (0 vagy -errno). Hibánál negatív. */
+HCD_API int32_t hcd_vcam_add(int slot, const char *name);
+HCD_API int32_t hcd_vcam_remove(int slot, const char *name);
+/* A kamera-képeken megjelenő szövegek nyelve: "hu" vagy "en". */
+HCD_API void hcd_set_lang(const char *lang);
 
 #ifdef __cplusplus
 }

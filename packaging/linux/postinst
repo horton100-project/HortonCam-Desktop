@@ -1,0 +1,18 @@
+#!/bin/sh
+set -e
+if [ "$1" = "configure" ]; then
+	if command -v udevadm >/dev/null 2>&1; then
+		udevadm control --reload-rules || true
+	fi
+	# a modul most is betöltődik, ha a DKMS már lefordította (Secure Boot alatt az aláíró kulcs jóváhagyása kellhet)
+	if ! grep -q '^v4l2loopback ' /proc/modules 2>/dev/null; then
+		modprobe v4l2loopback 2>/dev/null || echo "Horton Cam Desktop: a v4l2loopback modul még nem tölthető be – indítsd újra a gépet." >&2
+	fi
+	if command -v udevadm >/dev/null 2>&1 && [ -e /dev/v4l2loopback ]; then
+		udevadm trigger --name-match=v4l2loopback || true
+	fi
+	if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+		gtk-update-icon-cache -q -t /usr/share/icons/hicolor || true
+	fi
+fi
+exit 0

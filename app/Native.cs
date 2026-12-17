@@ -1,4 +1,4 @@
-// Horton Cam Desktop – a natív réteg (hortoncam-desktop.dll) hívása. Lásd: native/hcd.h
+// Horton Cam Desktop – a natív réteg (Windows: hortoncam-desktop.dll, Linux: libhortoncam-desktop.so) hívása. Lásd: native/hcd.h
 // SPDX-License-Identifier: GPL-2.0-or-later
 using System;
 using System.Runtime.InteropServices;
@@ -8,7 +8,7 @@ namespace HortonCam.Desktop;
 
 internal static unsafe class Native
 {
-    private const string Dll = "hortoncam-desktop.dll";
+    private const string Dll = "hortoncam-desktop"; // a .NET a platform szerinti fájlnevet keresi
     public const int MaxSlots = 8;
     public const int MaxCams = 12;
     public const int PreviewW = 640;
@@ -89,10 +89,12 @@ internal static unsafe class Native
     public static extern long hcd_cam_preview(int slot, IntPtr bgra, int stride, long lastSeq);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern int hcd_cam_status(int slot, Status* st);
-    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
-    private static extern int hcd_vcam_add(int slot, string name);
-    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl, CharSet = CharSet.Unicode)]
-    private static extern int hcd_vcam_remove(int slot, string name);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int hcd_vcam_add(int slot, byte[] utf8Name);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int hcd_vcam_remove(int slot, byte[] utf8Name);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void hcd_set_lang(byte[] lang);
 
     // A delegáltat életben kell tartani, amíg a natív réteg hívhatja.
     private static EventFn? _cb;
@@ -191,8 +193,10 @@ internal static unsafe class Native
         return r;
     }
 
-    public static int VcamAdd(int slot, string name) => hcd_vcam_add(slot, name);
-    public static int VcamRemove(int slot, string name) => hcd_vcam_remove(slot, name);
+    public static int VcamAdd(int slot, string name) => hcd_vcam_add(slot, Z(name));
+    public static int VcamRemove(int slot, string name) => hcd_vcam_remove(slot, Z(name));
+    /// <summary>A kamera-képeken megjelenő szövegek nyelve ("hu" / "en").</summary>
+    public static void SetLang(string lang) => hcd_set_lang(Z(lang));
 
     // ---- segédek (UTF-8, nullával lezárt)
 

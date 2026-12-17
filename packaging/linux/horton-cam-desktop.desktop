@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Horton Cam Desktop
+GenericName=Phone camera
+GenericName[hu]=Telefonos kamera
+Comment=Use Android phones as webcams (Horton Cam)
+Comment[hu]=Android telefonok webkameraként (Horton Cam)
+Exec=/usr/bin/horton-cam-desktop
+Icon=horton-cam-desktop
+Terminal=false
+Categories=AudioVideo;Video;
+Keywords=camera;webcam;phone;obs;
+StartupNotify=false

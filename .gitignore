@@ -1,5 +1,6 @@
 # fordítás és csomagolás
 /build/
+/build-linux/
 /publish/
 /app/bin/
 /app/obj/

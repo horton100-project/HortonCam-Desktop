@@ -8,7 +8,6 @@ namespace HortonCam.Desktop;
 
 internal static class Program
 {
-    public const string ShowEventName = @"Local\HortonCamDesktop.Show";
     private static Mutex? _single;
 
     /// <summary>--tray: indulás a tálcán, ablak nélkül (automatikus indításkor).</summary>
@@ -25,20 +24,17 @@ internal static class Program
         _single = new Mutex(true, @"Local\HortonCamDesktop.Single", out bool first);
         if (!first)
         {
-            try
-            {
-                using var ev = EventWaitHandle.OpenExisting(ShowEventName);
-                ev.Set();
-            }
-            catch (Exception) { }
+            SingleInstance.SignalFirst();
             return 0;
         }
         try
         {
+            SingleInstance.Listen(App.RequestShow);
             return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, Avalonia.Controls.ShutdownMode.OnExplicitShutdown);
         }
         finally
         {
+            SingleInstance.Stop();
             _single.ReleaseMutex();
             _single.Dispose();
         }

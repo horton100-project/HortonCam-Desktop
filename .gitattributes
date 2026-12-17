@@ -1,0 +1,4 @@
+# Linuxos szkriptek és csomagfájlok: mindig LF sorvég (CRLF-fel nem futnak)
+*.sh text eol=lf
+packaging/linux/** text eol=lf
+packaging/linux/*.png binary

@@ -1,17 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Horton Cam Desktop – tálcás alkalmazás (Avalonia). A natív réteg: ../native (hortoncam-desktop.dll) -->
+  <!-- Horton Cam Desktop – tálcás alkalmazás (Avalonia). A natív réteg: ../native (Windows: hortoncam-desktop.dll, Linux: libhortoncam-desktop.so) -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows'))">win-x64</RuntimeIdentifier>
+    <RuntimeIdentifier Condition="'$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Linux'))">linux-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>HortonCamDesktop</AssemblyName>
     <RootNamespace>HortonCam.Desktop</RootNamespace>
     <ApplicationIcon>Assets\horton-cam.ico</ApplicationIcon>
-    <Version>0.1.3-beta</Version>
+    <Version>0.2.0-beta</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>Horton Cam Desktop</Product>
     <Company>horton100-project</Company>
@@ -29,9 +30,15 @@
     <PackageReference Include="Avalonia.Desktop" Version="11.2.3" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.3" />
     <PackageReference Include="QRCoder" Version="1.6.0" />
+    <!-- Az Avalonia 11.2.3 a 0.20.0-t hozná: GHSA-xrw6-gwf8-vvr9 / CVE-2026-39959 (D-Bus, Linuxon a tálcaikon). Javítva: 0.21.3 -->
+    <PackageReference Include="Tmds.DBus.Protocol" Version="0.21.3" />
   </ItemGroup>
   <!-- A natív réteg és az FFmpeg-DLL-ek (a CMake-build kimenetéből) -->
-  <ItemGroup>
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('win'))">
     <None Include="..\build\bin\Release\hortoncam-desktop.dll;..\build\bin\Release\avcodec-*.dll;..\build\bin\Release\avutil-*.dll;..\build\bin\Release\swscale-*.dll;..\build\bin\Release\swresample-*.dll;..\build\bin\Release\libx264-*.dll;..\build\bin\Release\zlib.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <!-- Linux: a natív réteg (build-linux.sh / build-deb.sh kimenete); az FFmpeg és a cairo a rendszerből jön -->
+  <ItemGroup Condition="$(RuntimeIdentifier.StartsWith('linux'))">
+    <None Include="..\build-linux\bin\libhortoncam-desktop.so" Link="libhortoncam-desktop.so" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

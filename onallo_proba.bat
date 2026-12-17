@@ -16,6 +16,7 @@ echo 2/3 Nativ reszek ^(letolti az obs-deps-et es az Mbed TLS-t, nehany perc^)..
 cmake -S "%T%\HortonCam-Desktop" -B "%T%\HortonCam-Desktop\build" -G "Visual Studio 17 2022" -A x64 >> "%LOG%" 2>&1 || goto hiba
 cmake --build "%T%\HortonCam-Desktop\build" --config Release --target hortoncam-desktop HortonCamVCam >> "%LOG%" 2>&1 || goto hiba
 echo 3/3 Alkalmazas ^(.NET^)...
+dotnet --list-sdks 2>nul | findstr /b /c:"10." >nul || ( echo A .NET 10 SDK kell ^(https://dotnet.microsoft.com/download/dotnet/10.0^). & goto hiba )
 dotnet build "%T%\HortonCam-Desktop\app\HortonCamDesktop.csproj" -c Release >> "%LOG%" 2>&1 || goto hiba
 echo.
 echo SIKERES: a Desktop az OBS-plugin mappaja nelkul is lefordul.
