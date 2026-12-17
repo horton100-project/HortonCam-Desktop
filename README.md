@@ -16,9 +16,13 @@ sudo apt install ./HortonCam-Desktop-<version>-amd64.deb
 ```
 This also installs `v4l2loopback-dkms` (the virtual camera kernel module) and the .NET 10 runtime. Restart once.
 With Secure Boot on, the module may need its signing key enrolled (Ubuntu asks for this while installing).
-The package is built for Ubuntu 26.04; other distributions can build from source (below).
+The package is built for Ubuntu 26.04. Other distributions (Fedora, Arch, Flatpak…) can build from source (below);
+ready-made packages for them will be made on request – please open an issue.
 
 Then: **+ Pair a new phone**, scan the QR code in the phone app – the camera appears in every app.
+
+**macOS:** not available. A macOS version is possible (the phone connection core is portable, with macOS code paths) and will be
+made on request – if you need it and can help testing on a Mac, please open an issue.
 
 ## How it works
 - `vcam/` – the camera component: a Media Foundation virtual camera source (COM DLL) that the Windows camera service
@@ -79,3 +83,5 @@ Telepítés: a [Kiadások](https://github.com/horton100-project/HortonCam-Deskto
 Ubuntu 26.04-en a `.deb` (`sudo apt install ./HortonCam-Desktop-<verzió>-amd64.deb`, utána egy újraindítás), majd az appban
 **+ Új telefon párosítása** és a QR-kód beolvasása a telefonos appal. Frissítés: engedély után naponta egyszer megnézi a GitHubot,
 és csak aláírt kiadást telepít, gombnyomásra.
+macOS-változat és más Linux-disztribúciókra (Fedora, Arch, Flatpak…) kész csomag nincs; igény esetén elkészül
+(macOS-hez tesztelő is kell Mac géppel) – ehhez nyiss egy issue-t.
