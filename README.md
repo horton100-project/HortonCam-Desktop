@@ -6,6 +6,8 @@ in Teams, Zoom, Google Meet, OBS, the Camera app, the browser and anywhere else 
 Needs the phone app [Horton Cam for Android](https://github.com/horton100-project/HortonCam-Android) 0.3.0-beta or newer.
 For OBS Studio there is also a direct plugin with 4K / 60 FPS: [HortonCam-OBS](https://github.com/horton100-project/HortonCam-OBS).
 
+📣 **News and updates on Facebook** (in Hungarian): [Horton 100 Gaming Tech](https://www.facebook.com/profile.php?id=61552259891042)
+
 ## Install
 **Windows 11:** download `HortonCam-Desktop-<version>-setup.exe` from [Releases](https://github.com/horton100-project/HortonCam-Desktop/releases)
 and run it (administrator approval is needed once, for the camera component).
