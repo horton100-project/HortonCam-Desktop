@@ -39,6 +39,18 @@ public sealed class MainWindow : Window
     private readonly ComboBox _lens = new() { MinWidth = 280 };
     private readonly CheckBox _light = new() { Content = T.Light };
     private readonly CheckBox _fill = new() { Content = T.Fill };
+    // Képbeállítások (telefon-app 0.6+): a telefon a gazda, itt csak változtatást kérünk
+    private readonly StackPanel _imagePanel = new() { Spacing = 8 };
+    private readonly StackPanel _evRow = new() { Spacing = 4 };
+    private readonly TextBlock _evText = new() { FontSize = 12, Opacity = 0.8 };
+    private readonly Slider _ev = new() { MinWidth = 260, IsSnapToTickEnabled = true, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button _evReset = new() { Content = T.EvReset, VerticalAlignment = VerticalAlignment.Center };
+    private readonly CheckBox _aeLock = new() { Content = T.AeLock };
+    private readonly CheckBox _awbLock = new() { Content = T.AwbLock };
+    private readonly CheckBox _focusLock = new() { Content = T.FocusLock };
+    private readonly CheckBox _stab = new() { Content = T.Stabilization };
+    private readonly TextBlock _imageOld = new() { Text = T.ImageOldApp, TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7 };
+    private long _imageHoldUntil; // a felhasználó épp állít: a telefon (késve érkező) jelentése ne írja felül
     private readonly Button _unpair = new() { Content = T.Unpair, Foreground = Brushes.IndianRed };
     private readonly TextBlock _previewNote = new() { Text = T.PreviewNote, FontSize = 12, Opacity = 0.7 };
 
@@ -93,6 +105,20 @@ public sealed class MainWindow : Window
         _flipV.IsCheckedChanged += (_, _) => SaveView();
         _lens.SelectionChanged += (_, _) => SaveView();
         _light.IsCheckedChanged += (_, _) => SaveView();
+        _evRow.Children.Add(_evText);
+        _evRow.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _ev, _evReset } });
+        _imagePanel.Children.Add(new TextBlock { Text = T.ImageTitle, FontSize = 12, Opacity = 0.8 });
+        _imagePanel.Children.Add(_evRow);
+        foreach (var cb in new[] { _aeLock, _awbLock, _focusLock, _stab })
+            cb.Margin = new Thickness(0, 0, 16, 0);
+        _imagePanel.Children.Add(new WrapPanel { Orientation = Orientation.Horizontal, Children = { _aeLock, _awbLock, _focusLock, _stab } });
+        _imagePanel.Children.Add(new TextBlock { Text = T.ImageNote, TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = 0.7 });
+        _imagePanel.IsVisible = false;
+        _imageOld.IsVisible = false;
+        _ev.ValueChanged += (_, _) => SaveImage();
+        _evReset.Click += (_, _) => _ev.Value = 0;
+        foreach (var cb in new[] { _aeLock, _awbLock, _focusLock, _stab })
+            cb.IsCheckedChanged += (_, _) => SaveImage();
         _fill.IsCheckedChanged += (_, _) =>
         {
             if (!_loading && Selected is { } p)
@@ -274,7 +300,7 @@ public sealed class MainWindow : Window
 
     private void ApplyLayout(string id)
     {
-        foreach (var c in new Control[] { _banner, _add, _autostart, _empty, _status, _preview, _camName, _rename, _rotation, _flipH, _flipV, _lens, _light, _fill, _unpair, _previewNote })
+        foreach (var c in new Control[] { _banner, _add, _autostart, _empty, _status, _preview, _camName, _rename, _rotation, _flipH, _flipV, _lens, _light, _imagePanel, _imageOld, _fill, _unpair, _previewNote })
             Detach(c);
         _layout = MainLayout.Create(id);
 
@@ -404,7 +430,7 @@ public sealed class MainWindow : Window
                 _fill,
             },
         };
-        var phone = new StackPanel { Spacing = 10, Children = { Labeled(T.Lens, _lens), _light } };
+        var phone = new StackPanel { Spacing = 10, Children = { Labeled(T.Lens, _lens), _light, _imagePanel, _imageOld } };
         var camera = new StackPanel
         {
             Spacing = 10,
@@ -616,6 +642,7 @@ public sealed class MainWindow : Window
             _chip.Padding = chip.Padding;
             _chip.CornerRadius = chip.CornerRadius;
             UpdateLensList(sel, st);
+            UpdateImage(sel, st);
         }
         else
         {
@@ -662,6 +689,8 @@ public sealed class MainWindow : Window
             _fill.IsChecked = p.Fill;
             _lensIds = new();
             UpdateLensList(p, Status(p.Slot));
+            _imageHoldUntil = 0;
+            UpdateImage(p, Status(p.Slot));
         }
         finally
         {
@@ -708,6 +737,62 @@ public sealed class MainWindow : Window
         v.Camera = li > 0 && li < _lensIds.Count ? _lensIds[li] : "";
         v.Light = _light.IsChecked == true;
         _ctl.SetView(p, v);
+    }
+
+    // ================================================================ képbeállítások
+
+    /// <summary>A telefon által jelentett képbeállítás megjelenítése (ha a felhasználó épp nem állítja).</summary>
+    private void UpdateImage(Phone p, Native.StatusInfo st)
+    {
+        var (img, caps) = Native.GetImage(p.Slot);
+        bool connected = st.Connected && !st.InUseElsewhere;
+        _imagePanel.IsVisible = connected && caps.Known;
+        _imageOld.IsVisible = connected && !caps.Known && st.Streaming; // régi telefon-app: nem jelent képbeállítást
+        if (!_imagePanel.IsVisible || Environment.TickCount64 < _imageHoldUntil)
+            return;
+        bool was = _loading;
+        _loading = true;
+        try
+        {
+            _evRow.IsVisible = caps.HasEv;
+            if (caps.HasEv)
+            {
+                _ev.Minimum = caps.EvMin10;
+                _ev.Maximum = caps.EvMax10;
+                _ev.TickFrequency = caps.EvStep100 / 10.0;
+                _ev.Value = Math.Clamp(img.Ev10, caps.EvMin10, caps.EvMax10);
+            }
+            _evText.Text = T.Exposure(img.Ev10 / 10.0);
+            _aeLock.IsVisible = caps.AeLock;
+            _awbLock.IsVisible = caps.AwbLock;
+            _focusLock.IsVisible = caps.FocusLock;
+            _stab.IsVisible = caps.Stabilization;
+            _aeLock.IsChecked = img.AeLock;
+            _awbLock.IsChecked = img.AwbLock;
+            _focusLock.IsChecked = img.FocusLock;
+            _stab.IsChecked = img.Stabilization;
+        }
+        finally
+        {
+            _loading = was;
+        }
+    }
+
+    private void SaveImage()
+    {
+        if (_loading || Selected is not { } p)
+            return;
+        var v = new Native.ImageInfo
+        {
+            Ev10 = (int)Math.Round(_ev.Value),
+            AeLock = _aeLock.IsChecked == true,
+            AwbLock = _awbLock.IsChecked == true,
+            FocusLock = _focusLock.IsChecked == true,
+            Stabilization = _stab.IsChecked == true,
+        };
+        _evText.Text = T.Exposure(v.Ev10 / 10.0);
+        _imageHoldUntil = Environment.TickCount64 + 2500;
+        Native.SetImage(p.Slot, v);
     }
 
     // ================================================================ előnézet (csak amíg az ablak látszik)

@@ -58,6 +58,27 @@ struct hcd_view {
 	int32_t light_level; /* 0 = legerősebb, 1–100 */
 };
 
+/* Képbeállítások (telefon-app 0.6+): a telefon tárolja, a gép csak változtatást kér. ev10: EV tizedekben. */
+struct hcd_image {
+	int32_t ev10;
+	int32_t ae_lock;
+	int32_t awb_lock;
+	int32_t focus_lock;
+	int32_t stabilization;
+};
+
+/* A telefon épp kiválasztott kamerájának képességei. known = 0: régi telefon-app vagy még nincs adat. */
+struct hcd_image_caps {
+	int32_t known;
+	int32_t ev_min10;
+	int32_t ev_max10;
+	int32_t ev_step100; /* egy lépés EV századokban (0 = az expozíció nem állítható) */
+	int32_t ae_lock;
+	int32_t awb_lock;
+	int32_t focus_lock;
+	int32_t stabilization;
+};
+
 struct hcd_cam_info {
 	char id[16];
 	char label[96];
@@ -100,6 +121,10 @@ HCD_API int64_t hcd_cam_preview(int slot, uint8_t *bgra, int32_t stride, int64_t
 /* Álló (vagy nem 16:9) kép: 0 = teljes kép fekete sávokkal (alap), 1 = kitöltés (a széleket levágja). */
 HCD_API void hcd_cam_set_fill(int slot, int fill);
 HCD_API int hcd_cam_status(int slot, struct hcd_status *out);
+/* A telefon által jelentett képbeállítás és képességek. 0 = siker (a kamera-hely fut). */
+HCD_API int hcd_cam_image(int slot, struct hcd_image *img, struct hcd_image_caps *caps);
+/* Képbeállítás kérése a telefontól (a felhasználó a gépen állította). */
+HCD_API void hcd_cam_set_image(int slot, const struct hcd_image *img);
 
 /* A virtuális kamera felvétele / törlése (UTF-8 név). Windows: tartós kamera a felhasználónak (HRESULT);
  * Linux: v4l2loopback-eszköz a gép újraindításáig (0 vagy -errno). Hibánál negatív. */

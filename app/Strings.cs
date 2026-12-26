@@ -28,6 +28,17 @@ public static class T
     public static string Lens => S("Kamera a telefonon", "Phone camera");
     public static string LensAuto => S("A telefon döntse el", "Let the phone decide");
     public static string Light => S("Fény (LED vagy képernyő-fény)", "Light (LED or screen light)");
+    public static string ImageTitle => S("Képbeállítások (a telefonon is állíthatók)", "Image settings (also on the phone)");
+    public static string Exposure(double ev) => S($"Expozíció: {ev:+0.0;-0.0;0.0} EV", $"Exposure: {ev:+0.0;-0.0;0.0} EV");
+    public static string EvReset => S("Alaphelyzet", "Reset");
+    public static string AeLock => S("Expozíció rögzítése", "Lock exposure");
+    public static string AwbLock => S("Fehéregyensúly rögzítése", "Lock white balance");
+    public static string FocusLock => S("Fókusz rögzítése", "Lock focus");
+    public static string Stabilization => S("Képstabilizálás", "Stabilization");
+    public static string ImageNote => S("A rögzítés megtartja a mostani fényerőt, színeket és fókuszt. Csak az látszik, amit a telefon kiválasztott kamerája tud.",
+        "Locks keep the current brightness, colours and focus. Only what the selected phone camera supports is shown.");
+    public static string ImageOldApp => S("A képbeállításokhoz frissítsd a telefonon a Horton Cam appot (0.6 vagy újabb).",
+        "Update the Horton Cam app on the phone (0.6 or newer) for image settings.");
     public static string Fill => S("Álló kép kitöltése (a széleket levágja)", "Fill the frame (crops the edges)");
     public static string Unpair => S("Párosítás törlése", "Remove pairing");
     public static string UnpairConfirm(string n) => S(

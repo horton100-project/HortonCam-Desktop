@@ -41,6 +41,29 @@ internal static unsafe class Native
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct Image
+    {
+        public int Ev10;
+        public int AeLock;
+        public int AwbLock;
+        public int FocusLock;
+        public int Stabilization;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct ImageCaps
+    {
+        public int Known;
+        public int EvMin10;
+        public int EvMax10;
+        public int EvStep100;
+        public int AeLock;
+        public int AwbLock;
+        public int FocusLock;
+        public int Stabilization;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct CamInfo
     {
         public fixed byte Id[16];
@@ -89,6 +112,10 @@ internal static unsafe class Native
     public static extern long hcd_cam_preview(int slot, IntPtr bgra, int stride, long lastSeq);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern int hcd_cam_status(int slot, Status* st);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern int hcd_cam_image(int slot, Image* img, ImageCaps* caps);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    private static extern void hcd_cam_set_image(int slot, Image* img);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     private static extern int hcd_vcam_add(int slot, byte[] utf8Name);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
@@ -191,6 +218,57 @@ internal static unsafe class Native
         }
         r.Cams = cams;
         return r;
+    }
+
+    /// <summary>A telefon képbeállításai (telefon-app 0.6+). EV tizedekben.</summary>
+    public sealed class ImageInfo
+    {
+        public int Ev10;
+        public bool AeLock, AwbLock, FocusLock, Stabilization;
+    }
+
+    /// <summary>Mit tud a telefon épp kiválasztott kamerája. Known = false: régi telefon-app vagy még nincs adat.</summary>
+    public sealed class ImageCapsInfo
+    {
+        public bool Known, AeLock, AwbLock, FocusLock, Stabilization;
+        public int EvMin10, EvMax10, EvStep100;
+        public bool HasEv => EvStep100 > 0 && EvMax10 > EvMin10;
+    }
+
+    public static (ImageInfo Image, ImageCapsInfo Caps) GetImage(int slot)
+    {
+        Image i = default;
+        ImageCaps c = default;
+        hcd_cam_image(slot, &i, &c);
+        return (new ImageInfo
+        {
+            Ev10 = i.Ev10,
+            AeLock = i.AeLock != 0,
+            AwbLock = i.AwbLock != 0,
+            FocusLock = i.FocusLock != 0,
+            Stabilization = i.Stabilization != 0,
+        }, new ImageCapsInfo
+        {
+            Known = c.Known != 0,
+            EvMin10 = c.EvMin10,
+            EvMax10 = c.EvMax10,
+            EvStep100 = c.EvStep100,
+            AeLock = c.AeLock != 0,
+            AwbLock = c.AwbLock != 0,
+            FocusLock = c.FocusLock != 0,
+            Stabilization = c.Stabilization != 0,
+        });
+    }
+
+    public static void SetImage(int slot, ImageInfo v)
+    {
+        Image i = default;
+        i.Ev10 = Math.Clamp(v.Ev10, -40, 40);
+        i.AeLock = v.AeLock ? 1 : 0;
+        i.AwbLock = v.AwbLock ? 1 : 0;
+        i.FocusLock = v.FocusLock ? 1 : 0;
+        i.Stabilization = v.Stabilization ? 1 : 0;
+        hcd_cam_set_image(slot, &i);
     }
 
     public static int VcamAdd(int slot, string name) => hcd_vcam_add(slot, Z(name));

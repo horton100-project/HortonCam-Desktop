@@ -806,6 +806,62 @@ void hcd_cam_set_view(int slot, const struct hcd_view *v)
 	hc_mutex_unlock(&g.table);
 }
 
+int hcd_cam_image(int slot, struct hcd_image *img, struct hcd_image_caps *caps)
+{
+	if (img)
+		memset(img, 0, sizeof(*img));
+	if (caps)
+		memset(caps, 0, sizeof(*caps));
+	if (!g.inited || !valid_slot(slot))
+		return -1;
+	struct hc_image im;
+	struct hc_image_caps cp;
+	int rc = -1;
+	hc_mutex_lock(&g.table);
+	if (g.slots[slot].running) {
+		hc_client_get_image(g.slots[slot].client, &im, &cp);
+		rc = 0;
+	}
+	hc_mutex_unlock(&g.table);
+	if (rc != 0)
+		return rc;
+	if (img) {
+		img->ev10 = im.ev10;
+		img->ae_lock = im.ae_lock;
+		img->awb_lock = im.awb_lock;
+		img->focus_lock = im.focus_lock;
+		img->stabilization = im.stabilization;
+	}
+	if (caps) {
+		caps->known = cp.known;
+		caps->ev_min10 = cp.ev_min10;
+		caps->ev_max10 = cp.ev_max10;
+		caps->ev_step100 = cp.ev_step100;
+		caps->ae_lock = cp.ae_lock;
+		caps->awb_lock = cp.awb_lock;
+		caps->focus_lock = cp.focus_lock;
+		caps->stabilization = cp.stabilization;
+	}
+	return 0;
+}
+
+void hcd_cam_set_image(int slot, const struct hcd_image *img)
+{
+	if (!g.inited || !valid_slot(slot) || !img)
+		return;
+	struct hc_image im;
+	memset(&im, 0, sizeof(im));
+	im.ev10 = img->ev10 < -40 ? -40 : (img->ev10 > 40 ? 40 : img->ev10);
+	im.ae_lock = img->ae_lock != 0;
+	im.awb_lock = img->awb_lock != 0;
+	im.focus_lock = img->focus_lock != 0;
+	im.stabilization = img->stabilization != 0;
+	hc_mutex_lock(&g.table);
+	if (g.slots[slot].running)
+		hc_client_set_image(g.slots[slot].client, &im);
+	hc_mutex_unlock(&g.table);
+}
+
 int hcd_cam_status(int slot, struct hcd_status *out)
 {
 	if (!out)

@@ -5,7 +5,7 @@ setlocal
 chcp 65001 >nul
 set "HERE=%~dp0"
 set "DISTRO=Ubuntu-26.04"
-if "%HCD_VER%"=="" set "HCD_VER=0.2.0-beta"
+if "%HCD_VER%"=="" set "HCD_VER=0.3.0-beta"
 if "%HCD_DEB_OUT%"=="" set "HCD_DEB_OUT=publish/deb"
 
 where wsl >nul 2>&1 || ( echo A WSL nincs telepitve. & pause & exit /b 1 )
