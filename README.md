@@ -66,6 +66,13 @@ signature (`.sig`, ECDSA P-256 over the file name, version and SHA-256) is valid
 On Linux the verified `.deb` is installed with `pkexec apt-get install` (the system asks for your password).
 The private key never leaves the maintainer's computer.
 
+## Background blur, background replacement, green screen
+Not built in, on purpose: the apps you use already do it for free, also on Horton Cam cameras –
+Teams, Zoom and Google Meet (background blur / replace), OBS Studio (built-in *Chroma Key* filter, and the free
+open-source [obs-backgroundremoval](https://github.com/royshil/obs-backgroundremoval) plugin), and on newer Windows 11
+PCs with an NPU, Windows Studio Effects. If there is real demand, a built-in background effect for Horton Cam Desktop
+can be added – please open an issue.
+
 ## Privacy
 The app connects only to your paired phones on the local network, and – if allowed – to `api.github.com` for the
 update check (GitHub sees your IP address and the app version). No telemetry, no accounts.
@@ -87,3 +94,6 @@ Ubuntu 26.04-en a `.deb` (`sudo apt install ./HortonCam-Desktop-<verzió>-amd64.
 és csak aláírt kiadást telepít, gombnyomásra.
 macOS-változat és más Linux-disztribúciókra (Fedora, Arch, Flatpak…) kész csomag nincs; igény esetén elkészül
 (macOS-hez tesztelő is kell Mac géppel) – ehhez nyiss egy issue-t.
+Háttérelmosás, háttércsere, zöld háttér: szándékosan nincs beépítve, mert a Teams, a Zoom, a Google Meet és az OBS (Chroma Key
+szűrő, ingyenes obs-backgroundremoval plugin) ezt ingyen tudja a Horton Cam kameráival is. Külön kérésre foglalkozunk vele –
+nyiss egy issue-t.
